@@ -1,0 +1,21 @@
+name: 04-release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  devsecops-gate:
+    uses: ./.github/workflows/01-devsecops.yml
+  # Reusable workflow: 01-devsecops declares `workflow_call`, so it runs here as a gate.
+  deploy:
+    needs: [devsecops-gate]
+    runs-on: ubuntu-latest
+    environment: production   # add Required reviewers in Settings > Environments
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pytest -q && python ml/train.py && python ml/evaluate.py --min-accuracy 0.80
+      - name: Deploy (demo — swap for OIDC cloud deploy)
+        run: echo "Deploying ops-trio:${{ github.sha }} after DevSecOps + MLOps gates"
+      - name: Smoke test
+        run: python -m app.predict --age 45 --income-k 90 --tenure-yrs 5

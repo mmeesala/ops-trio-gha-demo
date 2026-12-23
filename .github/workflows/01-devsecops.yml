@@ -1,0 +1,46 @@
+name: 01-devsecops
+on: [push, pull_request, workflow_call]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test-and-sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install pytest bandit pip-audit
+      - run: python -m pytest -q
+      - name: SAST (Bandit)
+        run: bandit -r app ml aiops -ll
+      - name: SCA (pip-audit)
+        run: pip-audit -r requirements.txt
+  container-and-sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ops-trio:${{ github.sha }} .
+      - name: Container scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ops-trio:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+      - name: SBOM (Trivy SPDX)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: spdx-json
+          output: sbom.spdx.json
+      - uses: actions/upload-artifact@v4
+        with: { name: sbom, path: sbom.spdx.json }
+  # Add when ready (need repo settings / cloud):
+  # - CodeQL: github/codeql-action/init@v3 + analyze@v3 (permissions: security-events: write)
+  # - Gitleaks: gitleaks/gitleaks-action@v2 (env: GITHUB_TOKEN)
+  # - AWS deploy via OIDC: aws-actions/configure-aws-credentials@v4 with role-to-assume
+  #   + permissions: id-token: write   # no long-lived AWS keys in secrets

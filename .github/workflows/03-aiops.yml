@@ -1,0 +1,33 @@
+name: 03-aiops
+on:
+  workflow_dispatch:
+    inputs:
+      demo_spike: { description: "Inject latency/error spike?", type: boolean, default: true }
+  schedule:
+    - cron: "*/30 * * * *"   # every 30 min health check (demo telemetry)
+permissions:
+  contents: read
+  issues: write   # only if you enable the auto-issue step below
+jobs:
+  detect-and-act:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Anomaly + SLO burn check
+        run: |
+          if [ "${{ inputs.demo_spike }}" = "false" ]; then
+            python aiops/anomaly.py
+          else
+            python aiops/anomaly.py --demo-spike
+          fi
+      - name: Incident summary
+        run: |
+          echo "## AIOps incident check" >> "$GITHUB_STEP_SUMMARY"
+          cat artifacts/incident.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: incident-report, path: artifacts/incident.json }
+      # Optional next step: auto-create a GitHub Issue when incident=true
+      # (actions/github-script@v7 reading artifacts/incident.json).
+      # In real prod this step pages PagerDuty / triggers rollback / retrain.
